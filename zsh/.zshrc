@@ -88,6 +88,10 @@ plugins=(
 
 source $ZSH/oh-my-zsh.sh
 
+if [ -f "$HOME/.aliases" ]; then                                                                                                                                                                                                     ┃
+  . "$HOME/.aliases"                                                                                                                                                                                                                 ┃
+fi  
+
 # User configuration
 
 # export MANPATH="/usr/local/man:$MANPATH"
