@@ -2,3 +2,4 @@
 alias devdevenv=cli/target/universal/stage/bin/devenv
 alias rm="rm -i"
 alias mv="mv -i"
+alias sec="cat $ZSH_CUSTOM/secrets.zsh"
