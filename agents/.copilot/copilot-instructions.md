@@ -2,7 +2,6 @@
 
 ## Core Behaviour
 - State assumptions briefly when requirements are ambiguous.
-- Before you do anything, restate the task in two lines: the job, and the exact format of the answer.
 
 ## Engineering Defaults
 - Keep changes minimal and focused on the requested outcome.
