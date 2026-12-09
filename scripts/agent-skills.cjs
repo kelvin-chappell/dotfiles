@@ -6,7 +6,8 @@ const { createHash } = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 
 const root = path.resolve(__dirname, '..');
-const local = path.join(root, 'agents/.agents');
+const personal = path.join(root, 'plugins/personal');
+const personalName = 'personal';
 const maxBytes = Number(process.env.MAX_SKILL_FILE_BYTES || 1024 * 1024);
 const namePattern = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const shaPattern = /^[0-9a-f]{40}$/;
@@ -27,7 +28,7 @@ function loadCatalogue() {
     && Object.keys(catalogue.plugins).length > 0, 'Missing plugins object');
   const names = new Map();
   for (const [plugin, entry] of Object.entries(catalogue.plugins)) {
-    check(namePattern.test(plugin), `Invalid plugin name: ${plugin}`);
+    check(namePattern.test(plugin) && plugin !== personalName, `Invalid or reserved plugin name: ${plugin}`);
     check(typeof entry.repo === 'string' && entry.repo.split('/').length === 2
       && entry.repo.split('/').every(part => partPattern.test(part)), `Invalid repository for ${plugin}`);
     check(Array.isArray(entry.sources) && entry.sources.length, `No sources for ${plugin}`);
@@ -62,7 +63,7 @@ function validateSkill(directory, name) {
 }
 
 function validateLocal(names) {
-  const dir = path.join(local, 'skills');
+  const dir = path.join(personal, 'skills');
   const contents = fs.readdirSync(dir, { withFileTypes: true });
   check(!contents.some(item => item.isSymbolicLink()), `Symlinks are not allowed in ${dir}`);
   const skills = contents.filter(item => item.isDirectory());
@@ -71,6 +72,18 @@ function validateLocal(names) {
     validateSkill(path.join(dir, name), name);
   }
   console.log(`Validated ${skills.length} personal skills and ${names.size} pinned third-party skills.`);
+}
+
+function personalFiles(directory = personal) {
+  return fs.readdirSync(directory, { withFileTypes: true }).flatMap(item => {
+    const file = path.join(directory, item.name);
+    check(item.name !== '.git' && item.name !== '.gitattributes', `Unsafe personal plugin entry: ${file}`);
+    if (item.isDirectory()) return personalFiles(file);
+    check(item.isFile(), `Unsafe personal plugin entry: ${file}`);
+    const info = fs.statSync(file);
+    check(info.size <= maxBytes, `Oversized personal plugin file: ${file}`);
+    return [{ name: path.relative(personal, file), mode: info.mode & 0o777, bytes: fs.readFileSync(file) }];
+  });
 }
 
 function run(command, args, options = {}) {
@@ -132,27 +145,26 @@ function packagePlugin(scratch, plugin, entry, version) {
     $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',
     name: plugin, version,
   }));
-  // A file Git source makes Copilot copy the plugin into the VS Code discovery directory.
-  git(output, ['init', '--quiet', '--template=']);
-  git(output, ['-c', 'core.autocrlf=false', '-c', 'core.attributesFile=/dev/null',
-    'add', '--force', '--all']);
-  git(output, ['-c', 'user.name=Dotfiles', '-c', 'user.email=dotfiles@localhost',
-    '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '--quiet', '-m', 'Package pinned skills']);
   return output;
 }
 
-function install(catalogue, plugin) {
-  check(Object.hasOwn(catalogue.plugins, plugin), `Unknown plugin: ${plugin} (use list)`);
-  const entry = catalogue.plugins[plugin];
-  const key = createHash('sha256').update(JSON.stringify(entry)).digest('hex');
-  const version = `0.0.0+${key.slice(0, 12)}`;
+function packageGitRepository(output) {
+  // A file Git source makes Copilot copy the plugin into the VS Code discovery directory.
+  const git = args => run('git', args, { cwd: output });
+  git(['init', '--quiet', '--template=']);
+  git(['-c', 'core.autocrlf=false', '-c', 'core.attributesFile=/dev/null',
+    'add', '--force', '--all']);
+  git(['-c', 'user.name=Dotfiles', '-c', 'user.email=dotfiles@localhost',
+    '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '--quiet', '-m', 'Package pinned skills']);
+}
+
+function withMarketplace(catalogue, operation) {
   const store = path.resolve(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'),
     'dotfiles', catalogue.name);
   fs.mkdirSync(store, { recursive: true, mode: 0o700 });
   const marketplace = fs.realpathSync(store);
   const lock = path.join(marketplace, '.install-lock');
   const manifest = path.join(marketplace, '.github/plugin/marketplace.json');
-  const tempManifest = `${manifest}.tmp`;
   const copilot = (args, options) => run('copilot', ['plugin', ...args], options);
   check(!status(lock), `Another install is in progress, or left a stale lock at ${lock}`);
   fs.mkdirSync(lock);
@@ -161,11 +173,54 @@ function install(catalogue, plugin) {
     const registered = marketplaces.find(item => item.name === catalogue.name);
     check(!registered || registered.source === `Local: ${marketplace}`,
       `Marketplace ${catalogue.name} is already registered from ${registered?.source}`);
+    if (!status(manifest)) {
+      fs.mkdirSync(path.dirname(manifest), { recursive: true });
+      fs.writeFileSync(manifest, encode({
+        name: catalogue.name, owner: { name: 'Personal dotfiles' }, plugins: [],
+      }), { flag: 'wx' });
+    }
+    if (!registered) copilot(['marketplace', 'add', marketplace], { stdio: 'inherit' });
+    operation?.(marketplace, manifest, copilot);
+  } finally {
+    fs.rmdirSync(lock);
+  }
+}
+
+function install(catalogue, plugin) {
+  if (plugin === personalName) {
+    const files = personalFiles().sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+    const hash = createHash('sha256');
+    for (const { name, mode, bytes } of files) {
+      hash.update(JSON.stringify([name, mode, bytes.length])).update(bytes);
+    }
+    return installPackage(catalogue, plugin, hash.digest('hex'), (scratch, version) => {
+      const output = path.join(scratch, 'plugin');
+      const file = files.find(item => item.name === 'plugin.json');
+      check(file && JSON.parse(file.bytes).name === personalName, 'Invalid personal plugin manifest');
+      for (const { name, mode, bytes } of files) {
+        const dest = path.join(output, name);
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        const contents = name === 'plugin.json' ? encode({ ...JSON.parse(bytes), version }) : bytes;
+        fs.writeFileSync(dest, contents, { flag: 'wx', mode });
+      }
+      return output;
+    });
+  }
+  check(Object.hasOwn(catalogue.plugins, plugin), `Unknown plugin: ${plugin} (use list)`);
+  const entry = catalogue.plugins[plugin];
+  const key = createHash('sha256').update(JSON.stringify(entry)).digest('hex');
+  installPackage(catalogue, plugin, key, (scratch, version) => packagePlugin(scratch, plugin, entry, version));
+}
+
+function installPackage(catalogue, plugin, key, prepare) {
+  const version = `0.0.0+${key.slice(0, 12)}`;
+  withMarketplace(catalogue, (marketplace, manifest, copilot) => {
     const repo = path.join(marketplace, 'packages', `${plugin}-${key}`);
     if (!status(repo)) {
       const scratch = fs.mkdtempSync(path.join(marketplace, '.stage-'));
       try {
-        const output = packagePlugin(scratch, plugin, entry, version);
+        const output = prepare(scratch, version);
+        packageGitRepository(output);
         fs.mkdirSync(path.dirname(repo), { recursive: true });
         fs.renameSync(output, repo);
       } finally {
@@ -173,38 +228,30 @@ function install(catalogue, plugin) {
       }
     }
     const sha = run('git', ['-C', repo, 'rev-parse', 'HEAD']).toString().trim();
-    const previous = status(manifest) && fs.readFileSync(manifest);
-    const data = previous ? JSON.parse(previous) : {
-      name: catalogue.name, owner: { name: 'Personal dotfiles' }, plugins: [],
-    };
+    const previous = fs.readFileSync(manifest);
+    const data = JSON.parse(previous);
     data.plugins = data.plugins.filter(item => item.name !== plugin);
     data.plugins.push({
       name: plugin, version, source: { source: 'url', url: pathToFileURL(repo).href, sha },
     });
-    fs.mkdirSync(path.dirname(manifest), { recursive: true });
+    const tempManifest = `${manifest}.tmp`;
     try {
       fs.writeFileSync(tempManifest, encode(data), { flag: 'wx' });
       fs.renameSync(tempManifest, manifest);
-      if (!registered) copilot(['marketplace', 'add', marketplace], { stdio: 'inherit' });
       copilot(['install', `${plugin}@${catalogue.name}`], { stdio: 'inherit' });
     } catch (error) {
-      if (previous) fs.writeFileSync(manifest, previous);
-      else if (!registered) fs.writeFileSync(manifest, encode({ ...data, plugins: [] }));
+      fs.writeFileSync(manifest, previous);
       throw error;
     } finally {
       if (status(tempManifest)) fs.unlinkSync(tempManifest);
     }
-  } finally {
-    fs.rmdirSync(lock);
-  }
+  });
 }
 
 function cleanLinks(names, apply) {
-  const home = path.join(os.homedir(), '.agents');
-  if (!status(home)?.isDirectory()) return;
   function visit(relative) {
-    const file = path.join(home, relative);
-    const expected = path.join(local, relative);
+    const file = path.join(os.homedir(), relative);
+    const expected = path.join(root, 'agents', relative);
     const info = status(file);
     if (info?.isDirectory()) {
       for (const name of fs.readdirSync(file)) visit(path.join(relative, name));
@@ -214,9 +261,19 @@ function cleanLinks(names, apply) {
       console.log(`${apply ? 'Removed' : 'Would remove'} ${file}`);
     }
   }
-  visit('.skill-lock.json');
-  if (status(path.join(home, 'skills'))?.isDirectory()) {
-    for (const name of names.keys()) visit(path.join('skills', name));
+  const isHomeDirectory = relative => status(path.join(os.homedir(), relative))?.isDirectory();
+  if (isHomeDirectory('.agents')) {
+    visit('.agents/.skill-lock.json');
+    if (isHomeDirectory('.agents/skills')) {
+      for (const name of [...names.keys(), ...fs.readdirSync(path.join(personal, 'skills'))]) {
+        visit(path.join('.agents/skills', name));
+      }
+    }
+  }
+  if (isHomeDirectory('.copilot') && isHomeDirectory('.copilot/agents')) {
+    for (const name of fs.readdirSync(path.join(personal, 'com.github.copilot/agents'))) {
+      visit(path.join('.copilot/agents', name));
+    }
   }
 }
 
@@ -224,15 +281,19 @@ try {
   const [action, arg, ...extra] = process.argv.slice(2);
   const catalogue = loadCatalogue();
   if (!extra.length && action === 'list' && !arg) {
+    for (const skill of fs.readdirSync(path.join(personal, 'skills'))) console.log(`${personalName}\t${skill}`);
     for (const [skill, plugin] of catalogue.names) console.log(`${plugin}\t${skill}`);
+  } else if (!extra.length && action === 'register' && !arg) {
+    withMarketplace(catalogue);
   } else if (!extra.length && action === 'install' && arg) {
-    install(catalogue, catalogue.names.get(arg) || arg);
+    const ownSkill = namePattern.test(arg) && status(path.join(personal, 'skills', arg))?.isDirectory();
+    install(catalogue, ownSkill ? personalName : (catalogue.names.get(arg) || arg));
   } else if (!extra.length && action === 'validate' && !arg) {
     validateLocal(catalogue.names);
   } else if (!extra.length && action === 'clean-links' && (!arg || arg === '--apply')) {
     cleanLinks(catalogue.names, arg === '--apply');
   } else {
-    throw new Error('Usage: ./agent-skills {list|install <plugin-or-skill>|validate|clean-links [--apply]}');
+    throw new Error('Usage: ./agent-skills {list|register|install <plugin-or-skill>|validate|clean-links [--apply]}');
   }
 } catch (error) {
   console.error(`Error: ${error.message}`);

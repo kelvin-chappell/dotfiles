@@ -7,7 +7,7 @@ folder is a Stow "package" whose contents mirror the home directory:
 - `zsh/` -> `~/.zshrc`
 - `shell/` -> `~/.aliases` (shared by Bash and zsh)
 - `config/` -> `~/.config/...` (for example `devenv`, `mise`)
-- `agents/` -> personal skills in `~/.agents/skills/` and global Copilot customisations in `~/.copilot/`
+- `agents/` -> user-level Copilot configuration in `~/.copilot/`
 - `omz/` -> `~/.oh-my-zsh/custom/...` (Oh My Zsh `$ZSH_CUSTOM` files)
 
 The `brew/` folder holds a `Brewfile` and is intentionally not symlinked.
@@ -45,14 +45,14 @@ because the Oh My Zsh installer refuses to run over an existing
 `secrets.zsh` is never linked and is ignored by Git. Recreate
 `~/.oh-my-zsh/custom/secrets.zsh` manually on each new machine.
 
-The custom Playwright agents are installed globally under
-`~/.copilot/agents`, making them available across repositories.
-
 Install the global runtimes and command-line tools after linking the dotfiles:
 
 ```sh
 mise -C "$HOME" install
 ```
+
+Run `./agent-skills install personal` to install the personal Copilot plugin
+on the host after Git, Node.js and Copilot CLI are available.
 
 ## Dev containers
 
@@ -160,10 +160,22 @@ file is skipped by both loaders.
 
 ### Personal agent skills marketplace
 
-Personal skills live in `agents/.agents/skills/` and are linked by the dotfiles
-installer. Third-party skills are listed in [`agent-skills.json`](agent-skills.json)
+[`plugins/personal/`](plugins/personal/) is an Agent Plugin containing the
+personal skills and Playwright agents. Global Copilot instructions and
+user-level MCP configuration stay under `agents/.copilot/` so they are
+available independently of the plugin. Third-party skills
+are listed in [`agent-skills.json`](agent-skills.json)
 with their repositories, full commit SHAs and selected skill directories.
 Neither dotfiles installer downloads them.
+
+The dev-container installer registers the local marketplace and installs
+`personal@personal-agent-skills` with Copilot CLI. This uses the checked-out
+plugin files and does not fetch third-party bundles. If Node.js or Copilot CLI
+isn't available at setup, run `./agent-skills install personal` once both are
+installed. Use `/personal:my-git-commit` for a skill or
+`/agent personal:playwright-test-planner` to select an agent in Copilot CLI.
+Edit the files in `plugins/personal/` and rerun `./agent-skills install personal`
+to apply changes.
 
 From the dotfiles checkout, with Git, Node.js and Copilot CLI available:
 
@@ -172,7 +184,7 @@ From the dotfiles checkout, with Git, Node.js and Copilot CLI available:
 ./agent-skills install playwright-cli # install by skill or plugin name
 ```
 
-The command fetches only the selected plugin bundle, then packages the
+For a third-party bundle, the command fetches only the selected source, then packages the
 allowlisted skill directories and supporting files under
 `${XDG_DATA_HOME:-$HOME/.local/share}/dotfiles/personal-agent-skills/`. It registers
 the local marketplace and installs the plugin into Copilot's user plugin
@@ -205,17 +217,6 @@ alone.
 
 ### Other dotfiles
 
-- Adding a new global agent from a dev container:
-
-  ```sh
-  sudo apt install stow
-  mv "$HOME/.copilot/agents/*" "$HOME/code/dotfiles/agents/.copilot/agents"
-  stow --restow \
-   --target="$HOME" \
-   --dir="$HOME/code/dotfiles" \
-   agents
-  ```
-  
 - Adding Oh My Zsh custom files (except `secrets.zsh`):
 
   ```sh

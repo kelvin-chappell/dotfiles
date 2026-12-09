@@ -11,19 +11,21 @@ function fixture(t) {
   const repo = path.join(root, 'repo');
   const home = path.join(root, 'home');
   const script = path.join(repo, 'scripts/agent-skills.cjs');
-  const skills = path.join(repo, 'agents/.agents/skills');
+  const skills = path.join(repo, 'plugins/personal/skills');
+  const legacy = path.join(repo, 'agents/.agents');
   fs.mkdirSync(skills, { recursive: true });
   fs.mkdirSync(path.dirname(script));
   fs.copyFileSync(path.join(__dirname, '../scripts/agent-skills.cjs'), script);
   const source = { sha: 'a'.repeat(40), directory: 'skills', skills: ['example'] };
   const catalogue = { name: 'test-marketplace', plugins: { first: { repo: 'owner/repo', sources: [source] } } };
+  const env = { ...process.env, HOME: home, XDG_DATA_HOME: path.join(root, 'data') };
   function run(...args) {
     fs.writeFileSync(path.join(repo, 'agent-skills.json'), JSON.stringify(catalogue));
     return spawnSync(process.execPath, [script, ...args], {
-      encoding: 'utf8', env: { ...process.env, HOME: home },
+      encoding: 'utf8', env,
     });
   }
-  return { root, home, skills, catalogue, source, run };
+  return { root, home, skills, legacy, catalogue, source, env, run };
 }
 
 test('rejects moving pins, paths that escape the source, and duplicate skills', t => {
@@ -48,16 +50,58 @@ test('validation prevents keeping a vendored copy of a marketplace skill', t => 
   assert.match(result.stderr, /still vendored: example/);
 });
 
+test('register creates an empty marketplace once and preserves prepared entries', t => {
+  const { root, env, run } = fixture(t);
+  const bin = path.join(root, 'bin');
+  const state = path.join(root, 'registered.json');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'copilot'), `#!/usr/bin/env node
+const fs = require('node:fs');
+const [plugin, marketplace, action, arg] = process.argv.slice(2);
+const state = ${JSON.stringify(state)};
+if (plugin !== 'plugin' || marketplace !== 'marketplace') process.exit(1);
+if (action === 'list' && arg === '--json') {
+  console.log(fs.existsSync(state) ? fs.readFileSync(state, 'utf8') : '[]');
+} else if (action === 'add') {
+  fs.writeFileSync(state, JSON.stringify([{ name: 'test-marketplace', source: 'Local: ' + arg }]), { flag: 'wx' });
+} else {
+  process.exit(1);
+}
+`, { mode: 0o755 });
+  env.PATH = `${bin}${path.delimiter}${env.PATH}`;
+
+  const first = run('register');
+  assert.equal(first.status, 0, first.stderr);
+  const store = path.join(env.XDG_DATA_HOME, 'dotfiles/test-marketplace');
+  const manifest = path.join(store, '.github/plugin/marketplace.json');
+  const data = JSON.parse(fs.readFileSync(manifest));
+  assert.deepEqual(data.plugins, []);
+  assert(!fs.existsSync(path.join(store, 'packages')));
+  data.plugins.push({ name: 'prepared', source: './prepared' });
+  fs.writeFileSync(manifest, JSON.stringify(data));
+
+  const repeat = run('register');
+  assert.equal(repeat.status, 0, repeat.stderr);
+  assert.deepEqual(JSON.parse(fs.readFileSync(manifest)), data);
+});
+
 test('migration previews and removes only dangling links owned by this checkout', t => {
-  const { home, skills, root, run } = fixture(t);
+  const { home, legacy, skills, root, run } = fixture(t);
   const target = path.join(home, '.agents/skills/example');
   const stale = path.join(target, 'SKILL.md');
   const lock = path.join(home, '.agents/.skill-lock.json');
   const foreign = path.join(target, 'foreign.md');
   const real = path.join(target, 'personal.md');
+  const agent = 'personal-agent.agent.md';
+  const oldAgent = path.join(home, '.copilot/agents', agent);
+  const pluginAgents = path.join(skills, '../com.github.copilot/agents');
   fs.mkdirSync(target, { recursive: true });
-  fs.symlinkSync(path.relative(target, path.join(skills, 'example/SKILL.md')), stale);
-  fs.symlinkSync(path.join(skills, '../.skill-lock.json'), lock);
+  fs.mkdirSync(path.dirname(oldAgent), { recursive: true });
+  fs.mkdirSync(pluginAgents, { recursive: true });
+  fs.writeFileSync(path.join(pluginAgents, agent), '# Agent');
+  fs.symlinkSync(path.resolve(legacy, '../.copilot/agents', agent), oldAgent);
+  fs.symlinkSync(path.relative(target, path.join(legacy, 'skills/example/SKILL.md')), stale);
+  fs.symlinkSync(path.join(legacy, '.skill-lock.json'), lock);
   fs.symlinkSync(path.join(root, 'some-other-repo/SKILL.md'), foreign);
   fs.writeFileSync(real, 'Keep this');
 
@@ -69,6 +113,7 @@ test('migration previews and removes only dangling links owned by this checkout'
   assert.equal(removal.status, 0, removal.stderr);
   assert.equal(fs.lstatSync(stale, { throwIfNoEntry: false }), undefined);
   assert.equal(fs.lstatSync(lock, { throwIfNoEntry: false }), undefined);
+  assert.equal(fs.lstatSync(oldAgent, { throwIfNoEntry: false }), undefined);
   assert(fs.lstatSync(foreign).isSymbolicLink());
   assert.equal(fs.readFileSync(real, 'utf8'), 'Keep this');
   assert.equal(run('clean-links', '--apply').stdout, '');

@@ -85,6 +85,14 @@ done
 . "$DOTFILES_DIR/scripts/ensure-bash-aliases.sh"
 ensure_bash_aliases
 
+if ! command -v node >/dev/null 2>&1 || ! command -v copilot >/dev/null 2>&1; then
+  echo "Skipped personal Copilot plugin setup: Node.js and Copilot CLI are required. Run ./agent-skills install personal once they are available." >&2
+elif ! "$DOTFILES_DIR/agent-skills" register; then
+  echo "Could not register the Copilot marketplace. Run ./agent-skills register to retry." >&2
+elif ! "$DOTFILES_DIR/agent-skills" install personal; then
+  echo "Could not install the personal Copilot plugin. Run ./agent-skills install personal to retry." >&2
+fi
+
 echo "Dotfiles symlinked into $HOME successfully."
 if [ -n "$BACKUP_DIR" ]; then
   echo "Any replaced files were backed up under $BACKUP_DIR."
