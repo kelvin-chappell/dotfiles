@@ -27,28 +27,37 @@ function loadCatalogue() {
   check(catalogue.plugins && typeof catalogue.plugins === 'object' && !Array.isArray(catalogue.plugins)
     && Object.keys(catalogue.plugins).length > 0, 'Missing plugins object');
   const names = new Map();
+  const agents = new Map();
   for (const [plugin, entry] of Object.entries(catalogue.plugins)) {
     check(namePattern.test(plugin) && plugin !== personalName, `Invalid or reserved plugin name: ${plugin}`);
     check(typeof entry.repo === 'string' && entry.repo.split('/').length === 2
       && entry.repo.split('/').every(part => partPattern.test(part)), `Invalid repository for ${plugin}`);
     check(Array.isArray(entry.sources) && entry.sources.length, `No sources for ${plugin}`);
-    for (const { sha, directory, skills } of entry.sources) {
+    for (const { sha, directory, skills = [], agents: sourceAgents = [] } of entry.sources) {
       check(typeof sha === 'string' && shaPattern.test(sha), `${plugin} requires a full commit SHA`);
       check(typeof directory === 'string' && (directory === '' || directory.split('/').every(p => partPattern.test(p))),
         `Invalid source directory for ${plugin}: ${directory}`);
-      check(Array.isArray(skills) && skills.length, `No skills at ${plugin}:${directory}`);
-      for (const skill of skills) {
-        check(typeof skill === 'string' && namePattern.test(skill) && !names.has(skill)
-          && (!Object.hasOwn(catalogue.plugins, skill) || skill === plugin), `Invalid, duplicate or ambiguous skill: ${skill}`);
-        names.set(skill, plugin);
+      check(Array.isArray(skills) && Array.isArray(sourceAgents) && skills.length + sourceAgents.length,
+        `No skills or agents at ${plugin}:${directory}`);
+      for (const [kind, list, map] of [['skill', skills, names], ['agent', sourceAgents, agents]]) {
+        for (const name of list) {
+          check(typeof name === 'string' && namePattern.test(name) && !names.has(name) && !agents.has(name)
+            && (!Object.hasOwn(catalogue.plugins, name) || name === plugin), `Invalid, duplicate or ambiguous ${kind}: ${name}`);
+          map.set(name, plugin);
+        }
       }
     }
   }
-  return { ...catalogue, names };
+  return { ...catalogue, names, agents };
+}
+
+function validateFrontmatter(file, name) {
+  const header = fs.readFileSync(file, 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1];
+  const declared = header?.match(/^name:[ \t]*["']?([^"'\r\n]+?)["']?[ \t]*$/m)?.[1];
+  check(declared === name && /^description:[ \t]*\S/m.test(header), `Invalid frontmatter in ${file}`);
 }
 
 function validateSkill(directory, name) {
-  const skillFile = path.join(directory, 'SKILL.md');
   function walk(dir) {
     for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
       const file = path.join(dir, item.name);
@@ -57,12 +66,14 @@ function validateSkill(directory, name) {
     }
   }
   walk(directory);
-  const header = fs.readFileSync(skillFile, 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1];
-  const declared = header?.match(/^name:[ \t]*["']?([^"'\r\n]+?)["']?[ \t]*$/m)?.[1];
-  check(declared === name && /^description:[ \t]*\S/m.test(header), `Invalid frontmatter in ${skillFile}`);
+  validateFrontmatter(path.join(directory, 'SKILL.md'), name);
 }
 
-function validateLocal(names) {
+const agentSuffix = '.agent.md';
+const personalAgentsDir = path.join(personal, 'com.github.copilot/agents');
+const personalAgents = () => status(personalAgentsDir) ? fs.readdirSync(personalAgentsDir) : [];
+
+function validateLocal({ names, agents }) {
   const dir = path.join(personal, 'skills');
   const contents = fs.readdirSync(dir, { withFileTypes: true });
   check(!contents.some(item => item.isSymbolicLink()), `Symlinks are not allowed in ${dir}`);
@@ -71,7 +82,12 @@ function validateLocal(names) {
     check(!names.has(name), `Third-party skill is still vendored: ${name}`);
     validateSkill(path.join(dir, name), name);
   }
-  console.log(`Validated ${skills.length} personal skills and ${names.size} pinned third-party skills.`);
+  for (const file of personalAgents()) {
+    check(!(file.endsWith(agentSuffix) && agents.has(file.slice(0, -agentSuffix.length))),
+      `Third-party agent is still vendored: ${file}`);
+  }
+  console.log(`Validated ${skills.length} personal skills, ${names.size} pinned third-party skills`
+    + ` and ${agents.size} pinned third-party agents.`);
 }
 
 function personalFiles(directory = personal) {
@@ -118,7 +134,7 @@ function packagePlugin(scratch, plugin, entry, version) {
       flag: 'wx', mode: mode === '100755' ? 0o755 : 0o644,
     });
   }
-  for (const { sha, directory, skills } of entry.sources) {
+  for (const { sha, directory, skills = [], agents = [] } of entry.sources) {
     for (const name of skills) {
       const source = path.posix.join(directory, name);
       const destination = path.join(output, 'skills', name);
@@ -133,6 +149,16 @@ function packagePlugin(scratch, plugin, entry, version) {
         copy(blob, mode, path.join(destination, relative));
       }
       validateSkill(destination, name);
+    }
+    for (const name of agents) {
+      const source = path.posix.join(directory, `${name}${agentSuffix}`);
+      const destination = path.join(output, 'com.github.copilot/agents', `${name}${agentSuffix}`);
+      const files = records(sourceGit('ls-tree', '-z', sha, '--', source));
+      const [, mode, blob, file] = files.length === 1 && /^(\d+) blob ([0-9a-f]+)\t(.+)$/s.exec(files[0]) || [];
+      check((mode === '100644' || mode === '100755') && file === source,
+        `Missing or unsafe agent file ${entry.repo}:${source}`);
+      copy(blob, '100644', destination);
+      validateFrontmatter(destination, name);
     }
   }
   for (const sha of shas) {
@@ -186,14 +212,14 @@ function withMarketplace(catalogue, operation) {
   }
 }
 
-function install(catalogue, plugin) {
+function packageSpec(catalogue, plugin) {
   if (plugin === personalName) {
     const files = personalFiles().sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
     const hash = createHash('sha256');
     for (const { name, mode, bytes } of files) {
       hash.update(JSON.stringify([name, mode, bytes.length])).update(bytes);
     }
-    return installPackage(catalogue, plugin, hash.digest('hex'), (scratch, version) => {
+    return { key: hash.digest('hex'), prepare: (scratch, version) => {
       const output = path.join(scratch, 'plugin');
       const file = files.find(item => item.name === 'plugin.json');
       check(file && JSON.parse(file.bytes).name === personalName, 'Invalid personal plugin manifest');
@@ -204,51 +230,76 @@ function install(catalogue, plugin) {
         fs.writeFileSync(dest, contents, { flag: 'wx', mode });
       }
       return output;
-    });
+    } };
   }
   check(Object.hasOwn(catalogue.plugins, plugin), `Unknown plugin: ${plugin} (use list)`);
   const entry = catalogue.plugins[plugin];
-  const key = createHash('sha256').update(JSON.stringify(entry)).digest('hex');
-  installPackage(catalogue, plugin, key, (scratch, version) => packagePlugin(scratch, plugin, entry, version));
+  return {
+    key: createHash('sha256').update(JSON.stringify(entry)).digest('hex'),
+    prepare: (scratch, version) => packagePlugin(scratch, plugin, entry, version),
+  };
 }
 
-function installPackage(catalogue, plugin, key, prepare) {
+// Packages a plugin (unless already cached) and lists it in the marketplace manifest.
+function publish(marketplace, manifest, plugin, { key, prepare }) {
   const version = `0.0.0+${key.slice(0, 12)}`;
-  withMarketplace(catalogue, (marketplace, manifest, copilot) => {
-    const repo = path.join(marketplace, 'packages', `${plugin}-${key}`);
-    if (!status(repo)) {
-      const scratch = fs.mkdtempSync(path.join(marketplace, '.stage-'));
-      try {
-        const output = prepare(scratch, version);
-        packageGitRepository(output);
-        fs.mkdirSync(path.dirname(repo), { recursive: true });
-        fs.renameSync(output, repo);
-      } finally {
-        fs.rmSync(scratch, { recursive: true });
-      }
-    }
-    const sha = run('git', ['-C', repo, 'rev-parse', 'HEAD']).toString().trim();
-    const previous = fs.readFileSync(manifest);
-    const data = JSON.parse(previous);
-    data.plugins = data.plugins.filter(item => item.name !== plugin);
-    data.plugins.push({
-      name: plugin, version, source: { source: 'url', url: pathToFileURL(repo).href, sha },
-    });
-    const tempManifest = `${manifest}.tmp`;
+  const repo = path.join(marketplace, 'packages', `${plugin}-${key}`);
+  if (!status(repo)) {
+    const scratch = fs.mkdtempSync(path.join(marketplace, '.stage-'));
     try {
-      fs.writeFileSync(tempManifest, encode(data), { flag: 'wx' });
-      fs.renameSync(tempManifest, manifest);
+      const output = prepare(scratch, version);
+      packageGitRepository(output);
+      fs.mkdirSync(path.dirname(repo), { recursive: true });
+      fs.renameSync(output, repo);
+    } finally {
+      fs.rmSync(scratch, { recursive: true });
+    }
+  }
+  const sha = run('git', ['-C', repo, 'rev-parse', 'HEAD']).toString().trim();
+  const data = json(manifest);
+  const item = { name: plugin, version, source: { source: 'url', url: pathToFileURL(repo).href, sha } };
+  const index = data.plugins.findIndex(existing => existing.name === plugin);
+  data.plugins = data.plugins.filter(existing => existing.name !== plugin);
+  data.plugins.splice(index < 0 ? data.plugins.length : index, 0, item);
+  const tempManifest = `${manifest}.tmp`;
+  try {
+    fs.writeFileSync(tempManifest, encode(data), { flag: 'wx' });
+    fs.renameSync(tempManifest, manifest);
+  } finally {
+    if (status(tempManifest)) fs.unlinkSync(tempManifest);
+  }
+}
+
+function install(catalogue, plugin) {
+  const spec = packageSpec(catalogue, plugin);
+  withMarketplace(catalogue, (marketplace, manifest, copilot) => {
+    const previous = fs.readFileSync(manifest);
+    try {
+      publish(marketplace, manifest, plugin, spec);
       copilot(['install', `${plugin}@${catalogue.name}`], { stdio: 'inherit' });
     } catch (error) {
       fs.writeFileSync(manifest, previous);
       throw error;
-    } finally {
-      if (status(tempManifest)) fs.unlinkSync(tempManifest);
     }
   });
 }
 
-function cleanLinks(names, apply) {
+function register(catalogue) {
+  withMarketplace(catalogue, (marketplace, manifest) => {
+    const failed = [];
+    for (const plugin of Object.keys(catalogue.plugins)) {
+      try {
+        publish(marketplace, manifest, plugin, packageSpec(catalogue, plugin));
+      } catch (error) {
+        console.error(`Could not list ${plugin}: ${error.message}`);
+        failed.push(plugin);
+      }
+    }
+    check(!failed.length, `Could not list plugins: ${failed.join(', ')}`);
+  });
+}
+
+function cleanLinks({ names, agents }, apply) {
   function visit(relative) {
     const file = path.join(os.homedir(), relative);
     const expected = path.join(root, 'agents', relative);
@@ -271,7 +322,7 @@ function cleanLinks(names, apply) {
     }
   }
   if (isHomeDirectory('.copilot') && isHomeDirectory('.copilot/agents')) {
-    for (const name of fs.readdirSync(path.join(personal, 'com.github.copilot/agents'))) {
+    for (const name of [...[...agents.keys()].map(agent => `${agent}${agentSuffix}`), ...personalAgents()]) {
       visit(path.join('.copilot/agents', name));
     }
   }
@@ -282,18 +333,19 @@ try {
   const catalogue = loadCatalogue();
   if (!extra.length && action === 'list' && !arg) {
     for (const skill of fs.readdirSync(path.join(personal, 'skills'))) console.log(`${personalName}\t${skill}`);
-    for (const [skill, plugin] of catalogue.names) console.log(`${plugin}\t${skill}`);
+    for (const file of personalAgents()) console.log(`${personalName}\t${file.slice(0, -agentSuffix.length)}`);
+    for (const [name, plugin] of [...catalogue.names, ...catalogue.agents]) console.log(`${plugin}\t${name}`);
   } else if (!extra.length && action === 'register' && !arg) {
-    withMarketplace(catalogue);
+    register(catalogue);
   } else if (!extra.length && action === 'install' && arg) {
     const ownSkill = namePattern.test(arg) && status(path.join(personal, 'skills', arg))?.isDirectory();
-    install(catalogue, ownSkill ? personalName : (catalogue.names.get(arg) || arg));
+    install(catalogue, ownSkill ? personalName : (catalogue.names.get(arg) || catalogue.agents.get(arg) || arg));
   } else if (!extra.length && action === 'validate' && !arg) {
-    validateLocal(catalogue.names);
+    validateLocal(catalogue);
   } else if (!extra.length && action === 'clean-links' && (!arg || arg === '--apply')) {
-    cleanLinks(catalogue.names, arg === '--apply');
+    cleanLinks(catalogue, arg === '--apply');
   } else {
-    throw new Error('Usage: ./agent-skills {list|register|install <plugin-or-skill>|validate|clean-links [--apply]}');
+    throw new Error('Usage: ./agent-skills {list|register|install <plugin-skill-or-agent>|validate|clean-links [--apply]}');
   }
 } catch (error) {
   console.error(`Error: ${error.message}`);
