@@ -1,0 +1,136 @@
+{
+  "name": "personal-agent-skills",
+  "plugins": {
+    "aws": {
+      "repo": "aws/agent-toolkit-for-aws",
+      "sources": [
+        {
+          "sha": "764fd353c7f221f5e59712ae9c0d40f7786135b0",
+          "directory": "skills/core-skills",
+          "skills": [
+            "aws-ai-ml", "aws-auth", "aws-billing-and-cost-management",
+            "aws-blocks", "aws-cdk", "aws-cloudformation", "aws-compute",
+            "aws-containers", "aws-database", "aws-deployment", "aws-iam",
+            "aws-messaging-and-streaming", "aws-networking", "aws-sdk-js-v3-usage",
+            "aws-sdk-python-usage", "aws-sdk-swift-usage", "aws-security", "aws-serverless"
+          ]
+        },
+        {
+          "sha": "c709fea9375472624833afb7c60b6cbda02e4ad9",
+          "directory": "skills/core-skills",
+          "skills": ["aws-observability"]
+        },
+        {
+          "sha": "ad8d631158c4e248e2b921a4216ad08ef56dd5f6",
+          "directory": "skills/core-skills",
+          "skills": ["aws-storage"]
+        }
+      ]
+    },
+    "direct-style-scala": {
+      "repo": "virtuslab/scala-skill",
+      "sources": [
+        {
+          "sha": "51eb40a55fa1c2a4c99f2980830d28bbea4a2ac7",
+          "directory": "direct-style-scala/skills",
+          "skills": ["direct-style-scala"]
+        }
+      ]
+    },
+    "find-skills": {
+      "repo": "vercel-labs/skills",
+      "sources": [
+        {
+          "sha": "7407f3893ad4dceab546ac002c3ef806e4000c73",
+          "directory": "skills",
+          "skills": ["find-skills"]
+        }
+      ]
+    },
+    "frontend-design": {
+      "repo": "anthropics/skills",
+      "sources": [
+        {
+          "sha": "34040c9c568585f6929bedeaad110ad08f079624",
+          "directory": "skills",
+          "skills": ["frontend-design"]
+        }
+      ]
+    },
+    "matt-pocock": {
+      "repo": "mattpocock/skills",
+      "sources": [
+        {
+          "sha": "c55ee46073ed923f86ce59a5eb3b6d895095d1b7",
+          "directory": "skills/engineering",
+          "skills": ["codebase-design", "diagnosing-bugs", "domain-modeling", "grill-with-docs", "implement", "prototype", "research", "wayfinder"]
+        },
+        {
+          "sha": "c55ee46073ed923f86ce59a5eb3b6d895095d1b7",
+          "directory": "skills/productivity",
+          "skills": ["grill-me", "grilling"]
+        },
+        {
+          "sha": "6fd947921b935b7e1e69293a200400f0fdd5c15f",
+          "directory": "skills/in-progress",
+          "skills": ["loop-me", "writing-beats", "writing-shape"]
+        },
+        {
+          "sha": "6fd947921b935b7e1e69293a200400f0fdd5c15f",
+          "directory": "skills/engineering",
+          "skills": ["retro"]
+        },
+        {
+          "sha": "5c89081d4bbeb3d039a42093653f90bb698d780e",
+          "directory": "skills/engineering",
+          "skills": ["setup-matt-pocock-skills"]
+        },
+        {
+          "sha": "5c89081d4bbeb3d039a42093653f90bb698d780e",
+          "directory": "skills/productivity",
+          "skills": ["wait-what"]
+        },
+        {
+          "sha": "74ca5fe077456a0b3b2f5310cf9430999fd0b5fd",
+          "directory": "skills/engineering",
+          "skills": ["improve-codebase-architecture"]
+        },
+        {
+          "sha": "984a2c023c9fb42bb6ea40c70a652284a109dc05",
+          "directory": "skills/engineering",
+          "skills": ["code-review"]
+        },
+        {
+          "sha": "5beb35b040e3de97e54fa9e386d7e42d15c295c2",
+          "directory": "skills/engineering",
+          "skills": ["triage"]
+        },
+        {
+          "sha": "2aecca12ea9ff047f76c8178cb64dfeafd192abe",
+          "directory": "skills/productivity",
+          "skills": ["writing-for-agents"]
+        }
+      ]
+    },
+    "playwright": {
+      "repo": "microsoft/playwright",
+      "sources": [
+        {
+          "sha": "ebf3a87cd8a677d727782f81e0856cbe9ae84954",
+          "directory": "packages/playwright-core/src/tools/skills",
+          "skills": ["playwright-cli", "playwright-component-testing", "playwright-trace"]
+        }
+      ]
+    },
+    "socratic-tutor": {
+      "repo": "janestreet/agent_skills",
+      "sources": [
+        {
+          "sha": "7c6715c29548a3b39d4a9545c698ee4fd17a7213",
+          "directory": "",
+          "skills": ["socratic-tutor"]
+        }
+      ]
+    }
+  }
+}

@@ -110,7 +110,7 @@ try {
     'lts',
   );
   const workflow = fs.readFileSync(
-    path.join(repo, '.github/workflows/update-agent-skills.yml'),
+    path.join(repo, '.github/workflows/validate-agent-skills.yml'),
     'utf8',
   );
   assert.match(workflow, /^\s+uses: jdx\/mise-action@v3$/m);

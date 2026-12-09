@@ -7,7 +7,7 @@ folder is a Stow "package" whose contents mirror the home directory:
 - `zsh/` -> `~/.zshrc`
 - `shell/` -> `~/.aliases` (shared by Bash and zsh)
 - `config/` -> `~/.config/...` (for example `devenv`, `mise`)
-- `agents/` -> `~/.copilot/agents/...` (global custom agents)
+- `agents/` -> personal skills in `~/.agents/skills/` and global Copilot customisations in `~/.copilot/`
 - `omz/` -> `~/.oh-my-zsh/custom/...` (Oh My Zsh `$ZSH_CUSTOM` files)
 
 The `brew/` folder holds a `Brewfile` and is intentionally not symlinked.
@@ -95,7 +95,7 @@ with checksums. Update their versions and checksums together. Ack requires
 Perl 5.10.1 or later on the host.
 
 The repository and global mise configs both select Node's `lts` channel. The
-agent-skills workflow uses `jdx/mise-action` to install Node from the
+agent-skills validation workflow uses `jdx/mise-action` to install Node from the
 repository's `mise.toml`. Run `mise upgrade node` to update the installed Node
 release, including newer LTS majors as they become available.
 
@@ -158,55 +158,52 @@ installers do not modify profiles. Custom early returns or exits in startup
 files can also prevent the aliases loader from running. A missing aliases
 file is skipped by both loaders.
 
+### Personal agent skills marketplace
+
+Personal skills live in `agents/.agents/skills/` and are linked by the dotfiles
+installer. Third-party skills are listed in [`agent-skills.json`](agent-skills.json)
+with their repositories, full commit SHAs and selected skill directories.
+Neither dotfiles installer downloads them.
+
+From the dotfiles checkout, with Git, Node.js and Copilot CLI available:
+
+```sh
+./agent-skills list                   # plugin and skill names
+./agent-skills install playwright-cli # install by skill or plugin name
+```
+
+The command fetches only the selected plugin bundle, then packages the
+allowlisted skill directories and supporting files under
+`${XDG_DATA_HOME:-$HOME/.local/share}/dotfiles/personal-agent-skills/`. It registers
+the local marketplace and installs the plugin into Copilot's user plugin
+directory. Start a fresh CLI session and use `/playwright:playwright-cli`, or
+refer to the skill in your prompt. In a single-skill plugin with the same name,
+use `/<plugin>`. `./agent-skills list` gives the old skill names and their new
+plugin names.
+
+VS Code's Copilot harness discovers CLI-installed plugins in
+`~/.copilot/installed-plugins/`. Use **Chat: Open Customizations** to check the
+plugin and its skills in the intended session; don't also install a separate
+copy. For Dev Containers, WSL or Remote SSH, run the install command on the
+remote host where the Copilot harness runs. The first install needs network
+access; opening a chat or invoking an installed skill does not fetch the skill
+again. Any separate runtime or service the skill uses may still need network
+access.
+
+To add or update a skill, review the upstream tree and change its pin and paths
+in `agent-skills.json`. Review instructions, scripts, permissions, external
+links and licences before installing. Re-run `./agent-skills install <plugin>`
+to apply a reviewed pin; restore the previous catalogue entry and re-run that
+command to roll back. The initial AWS pins use published Git trees rather than
+the previous AWS distribution snapshot: formatting and metadata differ, and
+some references differ, notably the layout of the CloudWatch Omni guides.
+
+After upgrading from the bundled skills, run `./agent-skills clean-links` to
+list stale links owned by this checkout. Add `--apply` to remove only those
+links. This leaves real files, personal skills and links from other sources
+alone.
+
 ### Other dotfiles
-
-- Adding a new global skill from a dev container:
-
-  ```sh
-  sudo apt install stow
-  mv "$HOME/.agents/*" "$HOME/dotfiles/agents/.agents"
-  stow --restow \
-   --target="$HOME" \
-   --dir="$HOME/code/dotfiles" \
-   agents
-  ```
-
-- Adding a third-party skill:
-
-  ```sh
-  cd "$HOME/code/dotfiles/agents"
-  NODE_DIR="$(dirname "$(node -p 'process.execPath')")"
-  HOME="$PWD" XDG_STATE_HOME= npm_config_cache="${TMPDIR:-/tmp}/dotfiles-skills-npm-cache" \
-    PATH="$NODE_DIR:$PATH" "$NODE_DIR/npx" --yes skills@1.7.0 add \
-    <owner/repository> \
-    --skill <skill-name> \
-    --agent github-copilot \
-    --global \
-    --copy \
-    --yes
-  ../validate-agent-skills
-  ```
-
-  Third-party skills must be installed with the Skills CLI so their source and
-  content hash are recorded in `agents/.agents/.skill-lock.json`. Skills absent
-  from the lockfile are locally maintained. Treat the lockfile as generated
-  provenance and do not edit it manually.
-
-- Updating third-party skills:
-
-  ```sh
-  ./update-agent-skills
-  git diff -- agents/.agents
-  ```
-
-  The updater changes only skills recorded in the lockfile and validates all
-  installed skills afterward. Review updates as executable agent instructions,
-  paying particular attention to tool permissions, scripts, external links,
-  source changes, and licensing before committing them.
-
-  The `Update agent skills` GitHub Actions workflow runs weekly and can also be
-  started manually. When updates exist, it opens or refreshes a pull request;
-  updates are never merged automatically.
 
 - Adding a new global agent from a dev container:
 
@@ -243,6 +240,8 @@ file is skipped by both loaders.
 ## Testing
 
 Run `bash tests/test-shell-aliases.sh` with Bash, zsh, and GNU Stow installed.
+Run `./validate-agent-skills` and `node --test tests/test-agent-skills.cjs` to
+check the skill catalogue and migration.
 The checks cover shared aliases and global mise configuration links using
 temporary home directories, without installing dotfiles into your real home
 directory.

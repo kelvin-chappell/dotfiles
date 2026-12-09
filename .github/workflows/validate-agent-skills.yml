@@ -1,0 +1,19 @@
+name: Validate agent skills
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v3
+        with:
+          install_args: node
+      - run: ./validate-agent-skills
+      - run: node --test tests/test-agent-skills.cjs
