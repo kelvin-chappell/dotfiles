@@ -119,6 +119,11 @@
           "sha": "ebf3a87cd8a677d727782f81e0856cbe9ae84954",
           "directory": "packages/playwright-core/src/tools/skills",
           "skills": ["playwright-cli", "playwright-component-testing", "playwright-trace"]
+        },
+        {
+          "sha": "ebf3a87cd8a677d727782f81e0856cbe9ae84954",
+          "directory": "examples/todomvc/.github/agents",
+          "agents": ["playwright-test-generator", "playwright-test-healer", "playwright-test-planner"]
         }
       ]
     },

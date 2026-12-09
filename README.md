@@ -161,37 +161,43 @@ file is skipped by both loaders.
 ### Personal agent skills marketplace
 
 [`plugins/personal/`](plugins/personal/) is an Agent Plugin containing the
-personal skills and Playwright agents. Global Copilot instructions and
+personal skills. Global Copilot instructions and
 user-level MCP configuration stay under `agents/.copilot/` so they are
-available independently of the plugin. Third-party skills
+available independently of the plugin. Third-party plugins
 are listed in [`agent-skills.json`](agent-skills.json)
-with their repositories, full commit SHAs and selected skill directories.
-Neither dotfiles installer downloads them.
+with their repositories, full commit SHAs and selected skill directories and
+agent files. For example, the `playwright` plugin bundles the Playwright skills
+and the `playwright-test-planner`, `playwright-test-generator` and
+`playwright-test-healer` agents.
 
-The dev-container installer registers the local marketplace and installs
-`personal@personal-agent-skills` with Copilot CLI. This uses the checked-out
-plugin files and does not fetch third-party bundles. If Node.js or Copilot CLI
-isn't available at setup, run `./agent-skills install personal` once both are
-installed. Use `/personal:my-git-commit` for a skill or
-`/agent personal:playwright-test-planner` to select an agent in Copilot CLI.
+The dev-container installer runs `./agent-skills register`, which registers the
+local marketplace and lists every third-party plugin in it without installing
+them, then installs `personal@personal-agent-skills` with Copilot CLI. Listing
+fetches each pinned source once and needs network access; if it fails, the
+personal plugin is still installed and you can rerun `./agent-skills register`.
+If Node.js or Copilot CLI isn't available at setup, run
+`./agent-skills register` and `./agent-skills install personal` once both are
+installed. Use `/personal:my-git-commit` for a skill in Copilot CLI.
 Edit the files in `plugins/personal/` and rerun `./agent-skills install personal`
 to apply changes.
 
 From the dotfiles checkout, with Git, Node.js and Copilot CLI available:
 
 ```sh
-./agent-skills list                   # plugin and skill names
-./agent-skills install playwright-cli # install by skill or plugin name
+./agent-skills list                   # plugin, skill and agent names
+./agent-skills install playwright-cli # install by skill, agent or plugin name
 ```
 
 For a third-party bundle, the command fetches only the selected source, then packages the
-allowlisted skill directories and supporting files under
+allowlisted skill directories, agent files and supporting files under
 `${XDG_DATA_HOME:-$HOME/.local/share}/dotfiles/personal-agent-skills/`. It registers
 the local marketplace and installs the plugin into Copilot's user plugin
 directory. Start a fresh CLI session and use `/playwright:playwright-cli`, or
-refer to the skill in your prompt. In a single-skill plugin with the same name,
-use `/<plugin>`. `./agent-skills list` gives the old skill names and their new
-plugin names.
+refer to the skill in your prompt. Select an agent with
+`/agent playwright:playwright-test-planner`; the Playwright agents also need a
+`playwright-test` MCP server (`npx playwright run-test-mcp-server`). In a
+single-skill plugin with the same name, use `/<plugin>`. `./agent-skills list`
+gives the old skill names and their new plugin names.
 
 VS Code's Copilot harness discovers CLI-installed plugins in
 `~/.copilot/installed-plugins/`. Use **Chat: Open Customizations** to check the
@@ -203,7 +209,8 @@ again. Any separate runtime or service the skill uses may still need network
 access.
 
 To add or update a skill, review the upstream tree and change its pin and paths
-in `agent-skills.json`. Review instructions, scripts, permissions, external
+in `agent-skills.json`. A source lists skill directories under `skills` and
+`<name>.agent.md` files under `agents`. Review instructions, scripts, permissions, external
 links and licences before installing. Re-run `./agent-skills install <plugin>`
 to apply a reviewed pin; restore the previous catalogue entry and re-run that
 command to roll back. The initial AWS pins use published Git trees rather than

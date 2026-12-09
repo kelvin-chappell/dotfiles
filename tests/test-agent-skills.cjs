@@ -3,6 +3,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
+const { pathToFileURL } = require('node:url');
 const { test } = require('node:test');
 
 function fixture(t) {
@@ -38,6 +40,10 @@ test('rejects moving pins, paths that escape the source, and duplicate skills', 
   assert.match(run('list').stderr, /Invalid source directory/);
 
   source.directory = 'skills';
+  catalogue.plugins.first.sources.push({ sha: source.sha, directory: 'agents', agents: ['example'] });
+  assert.match(run('list').stderr, /duplicate or ambiguous agent: example/);
+
+  catalogue.plugins.first.sources.pop();
   catalogue.plugins.second = catalogue.plugins.first;
   assert.match(run('list').stderr, /duplicate or ambiguous skill: example/);
 });
@@ -50,8 +56,19 @@ test('validation prevents keeping a vendored copy of a marketplace skill', t => 
   assert.match(result.stderr, /still vendored: example/);
 });
 
-test('register creates an empty marketplace once and preserves prepared entries', t => {
-  const { root, env, run } = fixture(t);
+test('validation prevents keeping a vendored copy of a marketplace agent', t => {
+  const { run, skills, catalogue, source } = fixture(t);
+  catalogue.plugins.first.sources.push({ sha: source.sha, directory: 'agents', agents: ['example-agent'] });
+  const agents = path.join(skills, '../com.github.copilot/agents');
+  fs.mkdirSync(agents, { recursive: true });
+  fs.writeFileSync(path.join(agents, 'example-agent.agent.md'), '# Agent');
+  const result = run('validate');
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /still vendored: example-agent\.agent\.md/);
+});
+
+test('register lists catalogue plugins once and preserves prepared entries', t => {
+  const { root, env, run, catalogue } = fixture(t);
   const bin = path.join(root, 'bin');
   const state = path.join(root, 'registered.json');
   fs.mkdirSync(bin);
@@ -70,13 +87,25 @@ if (action === 'list' && arg === '--json') {
 `, { mode: 0o755 });
   env.PATH = `${bin}${path.delimiter}${env.PATH}`;
 
+  // Seed the package cache so register lists the plugin without fetching it.
+  const key = createHash('sha256').update(JSON.stringify(catalogue.plugins.first)).digest('hex');
+  const store = path.join(env.XDG_DATA_HOME, 'dotfiles/test-marketplace');
+  const repo = path.join(store, 'packages', `first-${key}`);
+  fs.mkdirSync(repo, { recursive: true });
+  const git = (...args) => spawnSync('git', ['-C', repo, '-c', 'user.name=Test', '-c', 'user.email=test@localhost',
+    '-c', 'commit.gpgSign=false', ...args], { encoding: 'utf8' });
+  git('init', '--quiet');
+  git('commit', '--quiet', '--allow-empty', '-m', 'Cached package');
+  const sha = git('rev-parse', 'HEAD').stdout.trim();
+
   const first = run('register');
   assert.equal(first.status, 0, first.stderr);
-  const store = path.join(env.XDG_DATA_HOME, 'dotfiles/test-marketplace');
   const manifest = path.join(store, '.github/plugin/marketplace.json');
   const data = JSON.parse(fs.readFileSync(manifest));
-  assert.deepEqual(data.plugins, []);
-  assert(!fs.existsSync(path.join(store, 'packages')));
+  assert.deepEqual(data.plugins, [{
+    name: 'first', version: `0.0.0+${key.slice(0, 12)}`,
+    source: { source: 'url', url: pathToFileURL(repo).href, sha },
+  }]);
   data.plugins.push({ name: 'prepared', source: './prepared' });
   fs.writeFileSync(manifest, JSON.stringify(data));
 
@@ -86,19 +115,17 @@ if (action === 'list' && arg === '--json') {
 });
 
 test('migration previews and removes only dangling links owned by this checkout', t => {
-  const { home, legacy, skills, root, run } = fixture(t);
+  const { home, legacy, root, run, catalogue, source } = fixture(t);
   const target = path.join(home, '.agents/skills/example');
   const stale = path.join(target, 'SKILL.md');
   const lock = path.join(home, '.agents/.skill-lock.json');
   const foreign = path.join(target, 'foreign.md');
   const real = path.join(target, 'personal.md');
-  const agent = 'personal-agent.agent.md';
+  const agent = 'example-agent.agent.md';
   const oldAgent = path.join(home, '.copilot/agents', agent);
-  const pluginAgents = path.join(skills, '../com.github.copilot/agents');
+  catalogue.plugins.first.sources.push({ sha: source.sha, directory: 'agents', agents: ['example-agent'] });
   fs.mkdirSync(target, { recursive: true });
   fs.mkdirSync(path.dirname(oldAgent), { recursive: true });
-  fs.mkdirSync(pluginAgents, { recursive: true });
-  fs.writeFileSync(path.join(pluginAgents, agent), '# Agent');
   fs.symlinkSync(path.resolve(legacy, '../.copilot/agents', agent), oldAgent);
   fs.symlinkSync(path.relative(target, path.join(legacy, 'skills/example/SKILL.md')), stale);
   fs.symlinkSync(path.join(legacy, '.skill-lock.json'), lock);
