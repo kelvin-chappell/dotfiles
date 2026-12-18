@@ -1,0 +1,54 @@
+{
+  "name": "personal-agent-skills",
+  "owner": {
+    "name": "Personal dotfiles"
+  },
+  "plugins": [
+    {
+      "name": "personal",
+      "source": "./plugins/personal"
+    },
+    {
+      "name": "aws",
+      "source": {
+        "source": "github",
+        "repo": "aws/agent-toolkit-for-aws",
+        "path": "plugins/aws-core",
+        "sha": "764fd353c7f221f5e59712ae9c0d40f7786135b0"
+      }
+    },
+    {
+      "name": "direct-style-scala",
+      "source": {
+        "source": "github",
+        "repo": "virtuslab/scala-skill",
+        "path": "direct-style-scala",
+        "sha": "51eb40a55fa1c2a4c99f2980830d28bbea4a2ac7"
+      }
+    },
+    {
+      "name": "find-skills",
+      "source": "./plugins/find-skills"
+    },
+    {
+      "name": "frontend-design",
+      "source": "./plugins/frontend-design"
+    },
+    {
+      "name": "matt-pocock",
+      "source": {
+        "source": "github",
+        "repo": "mattpocock/skills",
+        "sha": "c55ee46073ed923f86ce59a5eb3b6d895095d1b7"
+      }
+    },
+    {
+      "name": "playwright",
+      "source": "./plugins/playwright"
+    },
+    {
+      "name": "socratic-tutor",
+      "source": "./plugins/socratic-tutor"
+    }
+  ]
+}
