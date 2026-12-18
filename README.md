@@ -160,62 +160,58 @@ file is skipped by both loaders.
 
 ### Personal agent skills marketplace
 
-[`plugins/personal/`](plugins/personal/) is an Agent Plugin containing the
-personal skills. Global Copilot instructions and
-user-level MCP configuration stay under `agents/.copilot/` so they are
-available independently of the plugin. Third-party plugins
-are listed in [`agent-skills.json`](agent-skills.json)
-with their repositories, full commit SHAs and selected skill directories and
-agent files. For example, the `playwright` plugin bundles the Playwright skills
-and the `playwright-test-planner`, `playwright-test-generator` and
-`playwright-test-healer` agents.
-
-The dev-container installer runs `./agent-skills register`, which registers the
-local marketplace and lists every third-party plugin in it without installing
-them, then installs `personal@personal-agent-skills` with Copilot CLI. Listing
-fetches each pinned source once and needs network access; if it fails, the
-personal plugin is still installed and you can rerun `./agent-skills register`.
-If Node.js or Copilot CLI isn't available at setup, run
-`./agent-skills register` and `./agent-skills install personal` once both are
-installed. Use `/personal:my-git-commit` for a skill in Copilot CLI.
-Edit the files in `plugins/personal/` and rerun `./agent-skills install personal`
-to apply changes.
-
-From the dotfiles checkout, with Git, Node.js and Copilot CLI available:
+The checked-in [marketplace](.github/plugin/marketplace.json) can be registered
+from anywhere with access to this repository:
 
 ```sh
-./agent-skills list                   # plugin, skill and agent names
-./agent-skills install playwright-cli # install by skill, agent or plugin name
+copilot plugin marketplace add kelvin-chappell/dotfiles
+copilot plugin install personal@personal-agent-skills
 ```
 
-For a third-party bundle, the command fetches only the selected source, then packages the
-allowlisted skill directories, agent files and supporting files under
-`${XDG_DATA_HOME:-$HOME/.local/share}/dotfiles/personal-agent-skills/`. It registers
-the local marketplace and installs the plugin into Copilot's user plugin
-directory. Start a fresh CLI session and use `/playwright:playwright-cli`, or
-refer to the skill in your prompt. Select an agent with
-`/agent playwright:playwright-test-planner`; the Playwright agents also need a
-`playwright-test` MCP server (`npx playwright run-test-mcp-server`). In a
-single-skill plugin with the same name, use `/<plugin>`. `./agent-skills list`
-gives the old skill names and their new plugin names.
+The marketplace also lists third-party plugins. AWS, direct-style-scala and
+Matt Pocock are sourced from pinned upstream plugins; their contents follow
+those plugins rather than the previous selection of individual skills.
+The find-skills, frontend-design, playwright and socratic-tutor plugins are
+checked in under `plugins/`, with their upstream licences and source commits.
+The Playwright bundle includes its skills and test agents.
 
-VS Code's Copilot harness discovers CLI-installed plugins in
-`~/.copilot/installed-plugins/`. Use **Chat: Open Customizations** to check the
-plugin and its skills in the intended session; don't also install a separate
-copy. For Dev Containers, WSL or Remote SSH, run the install command on the
-remote host where the Copilot harness runs. The first install needs network
-access; opening a chat or invoking an installed skill does not fetch the skill
-again. Any separate runtime or service the skill uses may still need network
-access.
+| Plugin | Upstream repository | Commit |
+| --- | --- | --- |
+| find-skills | `vercel-labs/skills` | `7407f3893ad4dceab546ac002c3ef806e4000c73` |
+| frontend-design | `anthropics/skills` | `34040c9c568585f6929bedeaad110ad08f079624` |
+| playwright | `microsoft/playwright` | `ebf3a87cd8a677d727782f81e0856cbe9ae84954` |
+| socratic-tutor | `janestreet/agent_skills` | `7c6715c29548a3b39d4a9545c698ee4fd17a7213` |
 
-To add or update a skill, review the upstream tree and change its pin and paths
-in `agent-skills.json`. A source lists skill directories under `skills` and
-`<name>.agent.md` files under `agents`. Review instructions, scripts, permissions, external
-links and licences before installing. Re-run `./agent-skills install <plugin>`
-to apply a reviewed pin; restore the previous catalogue entry and re-run that
-command to roll back. The initial AWS pins use published Git trees rather than
-the previous AWS distribution snapshot: formatting and metadata differ, and
-some references differ, notably the layout of the CloudWatch Omni guides.
+The dev-container installer registers the checkout as a local marketplace and
+installs `personal`. With Node.js and Copilot CLI available, you can also run:
+
+```sh
+./agent-skills list
+./agent-skills register
+./agent-skills install playwright
+```
+
+If the earlier generated marketplace is already registered, remove it before
+registering the checkout or GitHub source. Copilot may require `--force` to
+remove it; that also uninstalls its plugins, which must then be reinstalled.
+Use only one registration source for `personal-agent-skills` at a time.
+
+Local path plugins load from the checkout in Copilot CLI, so edits take effect
+in a new session. Remote marketplace installations use the published repository
+and need updating after changes are pushed. Global Copilot instructions and
+user-level MCP configuration remain under `agents/.copilot/`, independently
+of the plugin.
+
+Start a fresh CLI session and use `/playwright:playwright-cli`, or select an
+agent with `/agent playwright:playwright-test-planner`. The Playwright agents
+also need a `playwright-test` MCP server (`npx playwright run-test-mcp-server`).
+For Dev Containers, WSL or Remote SSH, register and install on the remote host
+where Copilot runs.
+
+To update an upstream plugin, review its instructions, scripts, permissions,
+external links and licences. Update the SHA in the marketplace for direct
+sources. For checked-in plugins, update their files, manifests, licence notices
+and source commit records together.
 
 After upgrading from the bundled skills, run `./agent-skills clean-links` to
 list stale links owned by this checkout. Add `--apply` to remove only those
